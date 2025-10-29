@@ -1,173 +1,145 @@
 package com.example.travelcompanion.ui
 
 import android.os.Bundle
+import android.util.Log
+import androidx.fragment.app.Fragment
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.EditText
-import android.widget.LinearLayout
 import androidx.appcompat.app.AlertDialog
-import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
+import androidx.navigation.fragment.findNavController
 import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
 import com.example.travelcompanion.R
+import com.example.travelcompanion.databinding.DialogAddTripBinding // <-- IMPORTA il binding del DIALOG
+import com.example.travelcompanion.databinding.FragmentTripsBinding // <-- IMPORTA il binding del FRAGMENT
 import com.example.travelcompanion.model.Trip
-import com.google.android.material.floatingactionbutton.FloatingActionButton
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class TripsFragment : Fragment() {
 
+    // USARE L'ALTRO VIEWMODEL SE NECESSARIO, MA TRIPSVIEWMODEL HA GIÀ TUTTO
     private val tripsViewModel: TripsViewModel by viewModels()
-    private lateinit var recyclerView: RecyclerView
-    private lateinit var adapter: TripAdapter
+    private lateinit var adapter: TripAdapter // Definizione dell'adapter
+
+    // --- VIEW BINDING per FragmentTrips ---
+    private var _binding: FragmentTripsBinding? = null
+    private val binding get() = _binding!!
+    // --- FINE VIEW BINDING ---
+
 
     override fun onCreateView(
-        inflater: LayoutInflater,
-        container: ViewGroup?,
+        inflater: LayoutInflater, container: ViewGroup?,
         savedInstanceState: Bundle?
-    ): View? {
-        val view = inflater.inflate(R.layout.fragment_trips, container, false)
+    ): View {
+        // --- VIEW BINDING ---
+        _binding = FragmentTripsBinding.inflate(inflater, container, false)
+        val view = binding.root
+        // --- FINE VIEW BINDING ---
 
-        recyclerView = view.findViewById(R.id.recyclerViewTrips)
-
+        // --- Configurazione Adapter ---
+        // Assicurati che TripAdapter accetti 'onTripClick' e 'onTripDelete' nel costruttore
         adapter = TripAdapter(
-            mutableListOf(),
-            onTripClick = { trip ->
-                val fragment = TripDetailsFragment().apply {
-                    arguments = Bundle().apply { putInt("tripId", trip.id) }
-                }
-                parentFragmentManager.beginTransaction()
-                    .replace(R.id.fragment_container, fragment)
-                    .addToBackStack(null)
-                    .commit()
+            onTripClick = { trip: Trip -> // Specifica il tipo : Trip
+                val action = TripsFragmentDirections.actionNavTripsToTripDetailsFragment(trip.id)
+                findNavController().navigate(action)
             },
-            onTripDelete = { trip ->
-                tripsViewModel.deleteTrip(trip)
+            onTripDelete = { trip: Trip -> // Specifica il tipo : Trip
+                showDeleteConfirmationDialog(trip)
             }
         )
+        // --- Fine Configurazione Adapter ---
 
-        recyclerView.layoutManager = LinearLayoutManager(requireContext())
-        recyclerView.adapter = adapter
-
-        val fab = view.findViewById<FloatingActionButton>(R.id.addTripButton)
-        fab.setOnClickListener {
-            showAddTripDialog()
-        }
+        binding.recyclerViewTrips.layoutManager = LinearLayoutManager(context) // Usa binding
+        binding.recyclerViewTrips.adapter = adapter // Usa binding
 
         tripsViewModel.allTrips.observe(viewLifecycleOwner) { trips ->
-            adapter.updateList(trips)
+            trips?.let {
+                adapter.updateList(it) // Chiama il metodo corretto dell'adapter
+                Log.d("TripsFragment", "Trips updated: ${it.size}")
+            }
         }
 
-        return view
+        // --- ACCEDI AL FAB TRAMITE BINDING ---
+        binding.addTripFab.setOnClickListener { // Usa l'ID corretto dal tuo XML (es. addTripFab)
+            showAddTripDialog()
+        }
+        // --- FINE ACCESSO FAB ---
+
+        return view // Restituisci la root del binding
     }
 
+    // --- VIEW BINDING ---
+    override fun onDestroyView() {
+        super.onDestroyView()
+        _binding = null // Pulisci il riferimento al binding
+    }
+    // --- FINE VIEW BINDING ---
 
+    // --- Dialog per aggiungere viaggio ---
     private fun showAddTripDialog() {
-        val options = arrayOf("Local Trip", "Day Trip", "Multiday Trip")
+        val dialogBinding = DialogAddTripBinding.inflate(LayoutInflater.from(requireContext())) // Usa ViewBinding anche per il dialog
 
         AlertDialog.Builder(requireContext())
-            .setTitle("Choose Trip Type")
-            .setItems(options) { _, which ->
-                when (which) {
-                    0 -> showLocalTripDialog()
-                    1 -> showDayTripDialog()
-                    2 -> showMultidayTripDialog()
+            .setView(dialogBinding.root) // Imposta la view del binding
+            .setTitle("Add New Trip")
+            .setPositiveButton("Add") { dialog, id ->
+                val destination = dialogBinding.destinationEditText.text.toString() // Accedi tramite binding
+                val selectedTypeId = dialogBinding.tripTypeRadioGroup.checkedRadioButtonId // Accedi tramite binding
+                val type = when (selectedTypeId) {
+                    dialogBinding.radioLocal.id -> "Local trip" // Accedi tramite binding
+                    dialogBinding.radioDay.id -> "Day trip" // Accedi tramite binding
+                    dialogBinding.radioMultiDay.id -> "Multi-day trip" // Accedi tramite binding
+                    else -> "Unknown"
+                }
+
+                if (destination.isNotBlank() && type != "Unknown") {
+                    // Converti il timestamp Long in Stringa formattata
+                    val dateFormat = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault())
+                    val currentDateString = dateFormat.format(Date(System.currentTimeMillis()))
+
+                    val newTrip = Trip(
+                        destination = destination,
+                        type = type,
+                        startDate = currentDateString, // Salva come Stringa
+                        endDate = null
+                    )
+                    tripsViewModel.insertTrip(newTrip)
+                } else {
+                    android.widget.Toast.makeText(context, "Please fill all fields", android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
+            .setNegativeButton("Cancel") { dialog, id ->
+                dialog.cancel()
+            }
+            .create()
             .show()
     }
-    private fun openTripDetails(trip: Trip) {
-        val fragment = TripDetailsFragment().apply {
-            arguments = Bundle().apply {
-                putInt("tripId", trip.id)
-                putString("tripName", trip.destination)
-                putString("startDate", trip.startDate)
-                putString("endDate", trip.endDate)
-            }
-        }
-
-        parentFragmentManager.beginTransaction()
-            .replace(R.id.fragment_container, fragment)
-            .addToBackStack(null)
-            .commit()
-    }
-
-
-    private fun showLocalTripDialog() {
-        val layout = LinearLayout(requireContext()).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(50, 20, 50, 0)
-        }
-
-        val destination = EditText(requireContext()).apply { hint = "Destination" }
-        val startDate = EditText(requireContext()).apply { hint = "Start Date (dd/mm/yyyy)" }
-        val endDate = EditText(requireContext()).apply { hint = "End Date (dd/mm/yyyy)" }
-
-        layout.addView(destination)
-        layout.addView(startDate)
-        layout.addView(endDate)
-
-        AlertDialog.Builder(requireContext())
-            .setTitle("Create Local Trip")
-            .setView(layout)
-            .setPositiveButton("Add") { _, _ ->
-                val trip = Trip(
-                    destination = destination.text.toString(),
-                    type = "Local Trip"
-                    // se vuoi, aggiungi anche date qui
-                )
-                tripsViewModel.insertTrip(trip)
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
-
-    private fun showDayTripDialog() {
-        val layout = LinearLayout(requireContext()).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(50, 20, 50, 0)
-        }
-
-        val from = EditText(requireContext()).apply { hint = "From" }
-        val to = EditText(requireContext()).apply { hint = "To" }
-
-        layout.addView(from)
-        layout.addView(to)
-
-        AlertDialog.Builder(requireContext())
-            .setTitle("Day Trip")
-            .setView(layout)
-            .setPositiveButton("Add") { _, _ ->
-                val tripDesc = "${from.text} → ${to.text}"
-                tripsViewModel.insertTrip(Trip(destination = tripDesc, type = "Day Trip"))
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
-    private fun showMultidayTripDialog() {
-        val input = EditText(requireContext()).apply { hint = "Enter stops separated by commas" }
-
-        AlertDialog.Builder(requireContext())
-            .setTitle("Multiday Trip")
-            .setView(input)
-            .setPositiveButton("Add") { _, _ ->
-                val stops = input.text.toString()
-                tripsViewModel.insertTrip(Trip(destination = stops, type = "Multiday Trip"))
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
+    // --- Fine Dialog ---
 
     private fun showDeleteConfirmationDialog(trip: Trip) {
         AlertDialog.Builder(requireContext())
             .setTitle("Delete Trip")
-            .setMessage("Are you sure you want to delete this trip?")
+            .setMessage("Are you sure you want to delete the trip to ${trip.destination}?")
             .setPositiveButton("Delete") { _, _ ->
                 tripsViewModel.deleteTrip(trip)
             }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    // Aggiungi questo metodo se non c'è già, per creare l'adapter corretto
+    private fun createTripAdapter(): TripAdapter {
+        return TripAdapter(
+            onTripClick = { trip ->
+                val action = TripsFragmentDirections.actionNavTripsToTripDetailsFragment(trip.id)
+                findNavController().navigate(action)
+            },
+            onTripDelete = { trip ->
+                showDeleteConfirmationDialog(trip)
+            }
+        )
     }
 }

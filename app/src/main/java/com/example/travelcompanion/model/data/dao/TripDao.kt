@@ -1,19 +1,25 @@
 package com.example.travelcompanion.model.data.dao
 
-import androidx.lifecycle.LiveData
 import androidx.room.*
 import com.example.travelcompanion.model.Trip
+import kotlinx.coroutines.flow.Flow // Importa Flow
+
 @Dao
 interface TripDao {
-    @Query("SELECT * FROM trips")
-    fun getAllTrips(): LiveData<List<Trip>>
+    // Usa Flow qui
+    @Query("SELECT * FROM trips ORDER BY id DESC")
+    fun getAllTripsFlow(): Flow<List<Trip>>
+
+    // Usa Flow qui
+    @Query("SELECT * FROM trips WHERE id = :tripId")
+    fun getTripByIdFlow(tripId: Int): Flow<Trip?> // Può essere nullo
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertTrip(trip: Trip)
+    suspend fun insertTrip(trip: Trip) // Nome corretto
 
     @Update
-    suspend fun updateTrip(trip: Trip)
+    suspend fun updateTrip(trip: Trip) // Aggiunto/Verificato
 
     @Delete
-    suspend fun deleteTrip(trip: Trip)
+    suspend fun deleteTrip(trip: Trip) // Nome corretto
 }
